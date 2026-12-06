@@ -5,9 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -56,16 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.englishreader.data.DictionaryRepository
 import com.example.englishreader.data.ReaderSettings
 import com.example.englishreader.data.TranslateDirection
@@ -536,39 +529,6 @@ private fun DefinitionLine(line: String) {
             text = match.groupValues[2],
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun LookupText(
-    text: String,
-    onWordClick: (String) -> Unit,
-) {
-    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    SelectionContainer {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            lineHeight = 26.sp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .pointerInput(text) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                        // 长按交给 SelectionContainer 做选择复制，这里只处理轻点。
-                        if (up.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) {
-                            return@awaitEachGesture
-                        }
-                        up.consume()
-                        val result = layout ?: return@awaitEachGesture
-                        val offset = result.getOffsetForPosition(down.position)
-                        val range = wordRangeAt(text, offset) ?: return@awaitEachGesture
-                        onWordClick(text.substring(range.first, range.last + 1))
-                    }
-                },
-            onTextLayout = { layout = it },
         )
     }
 }

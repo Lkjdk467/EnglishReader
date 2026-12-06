@@ -18,13 +18,21 @@ class VocabularyStore(context: Context) :
                 "phonetic_us TEXT, " +
                 "phonetic_general TEXT, " +
                 "translation TEXT, " +
+                "example_en TEXT, " +
+                "example_zh TEXT, " +
                 "created_at INTEGER NOT NULL)"
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $TABLE ADD COLUMN example_en TEXT")
+            db.execSQL("ALTER TABLE $TABLE ADD COLUMN example_zh TEXT")
+        }
+    }
 
     fun save(info: WordInfo) {
+        val example = info.examples.firstOrNull()
         val values = ContentValues().apply {
             put("word_key", info.word.lowercase(Locale.US))
             put("word", info.word)
@@ -32,6 +40,8 @@ class VocabularyStore(context: Context) :
             put("phonetic_us", info.phoneticUs)
             put("phonetic_general", info.phoneticGeneral)
             put("translation", info.translation)
+            put("example_en", example?.english)
+            put("example_zh", example?.chinese)
             put("created_at", System.currentTimeMillis())
         }
         writableDatabase.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
@@ -56,7 +66,15 @@ class VocabularyStore(context: Context) :
         val words = ArrayList<WordInfo>()
         readableDatabase.query(
             TABLE,
-            arrayOf("word", "phonetic_uk", "phonetic_us", "phonetic_general", "translation"),
+            arrayOf(
+                "word",
+                "phonetic_uk",
+                "phonetic_us",
+                "phonetic_general",
+                "translation",
+                "example_en",
+                "example_zh",
+            ),
             null,
             null,
             null,
@@ -64,6 +82,7 @@ class VocabularyStore(context: Context) :
             "created_at DESC",
         ).use { cursor ->
             while (cursor.moveToNext()) {
+                val exampleEn = cursor.getString(5)
                 words.add(
                     WordInfo(
                         word = cursor.getString(0),
@@ -71,6 +90,11 @@ class VocabularyStore(context: Context) :
                         phoneticUs = cursor.getString(2),
                         phoneticGeneral = cursor.getString(3),
                         translation = cursor.getString(4),
+                        examples = if (exampleEn.isNullOrBlank()) {
+                            emptyList()
+                        } else {
+                            listOf(WordExample(exampleEn, cursor.getString(6)))
+                        },
                     )
                 )
             }
@@ -80,7 +104,7 @@ class VocabularyStore(context: Context) :
 
     private companion object {
         const val DB_NAME = "vocabulary.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
         const val TABLE = "words"
     }
 }

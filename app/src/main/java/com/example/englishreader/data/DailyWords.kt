@@ -20,20 +20,12 @@ data class DailyWord(
 
 val dailyWordCounts = listOf(5, 10, 20)
 
-/** 按日期轮换起点，保证同一天、同一数量下每次进入看到的顺序一致。 */
-fun dailyWordsFor(date: LocalDate, count: Int): List<DailyWord> {
-    val total = dailyWordPool.size
-    val start = Math.floorMod(date.toEpochDay(), total.toLong()).toInt()
-    return List(count.coerceIn(0, total)) { dailyWordPool[(start + it) % total] }
-}
-
 data class DailyWordsState(
     val dailyCount: Int = DailyWordsStore.DEFAULT_DAILY_COUNT,
-    val learnedDate: String = "",
-    val learnedWords: Set<String> = emptySet(),
-) {
-    fun learnedOn(date: String): Set<String> = if (learnedDate == date) learnedWords else emptySet()
-}
+    val learnedAll: Set<String> = emptySet(),
+    val todayDate: String = "",
+    val todayWords: List<String> = emptyList(),
+)
 
 private val Context.dailyWordsDataStore by preferencesDataStore(name = "daily_words")
 
@@ -44,8 +36,12 @@ class DailyWordsStore(context: Context) {
         DailyWordsState(
             dailyCount = prefs[KEY_DAILY_COUNT]?.takeIf { it in dailyWordCounts }
                 ?: DEFAULT_DAILY_COUNT,
-            learnedDate = prefs[KEY_LEARNED_DATE].orEmpty(),
-            learnedWords = prefs[KEY_LEARNED_WORDS].orEmpty(),
+            learnedAll = prefs[KEY_LEARNED_ALL].orEmpty(),
+            todayDate = prefs[KEY_TODAY_DATE].orEmpty(),
+            todayWords = prefs[KEY_TODAY_WORDS].orEmpty()
+                .lineSequence()
+                .filter { it.isNotBlank() }
+                .toList(),
         )
     }
 
@@ -54,14 +50,43 @@ class DailyWordsStore(context: Context) {
         dataStore.edit { it[KEY_DAILY_COUNT] = count }
     }
 
-    /** 第一次学习新一天时清空前一天的进度，再记录今天读过的单词。 */
-    suspend fun markLearned(date: String, word: String) {
+    /** 记录全部学过的单词，之后每天抽词都会跳过它们。 */
+    suspend fun markLearned(word: String) {
         dataStore.edit { prefs ->
-            if (prefs[KEY_LEARNED_DATE] != date) {
-                prefs[KEY_LEARNED_DATE] = date
-                prefs[KEY_LEARNED_WORDS] = emptySet()
+            prefs[KEY_LEARNED_ALL] = prefs[KEY_LEARNED_ALL].orEmpty() + word
+        }
+    }
+
+    /**
+     * 生成或补足当天的词表。当天已经抽到的词保留在列表中，
+     * 这样中途标记已学或调整数量时进度不会跳回；新一天则跳过全部已学词。
+     */
+    suspend fun ensureToday(date: String, count: Int) {
+        dataStore.edit { prefs ->
+            val learned = prefs[KEY_LEARNED_ALL].orEmpty()
+            val storedDate = prefs[KEY_TODAY_DATE].orEmpty()
+            val stored = prefs[KEY_TODAY_WORDS].orEmpty()
+                .lineSequence()
+                .filter { it.isNotBlank() }
+                .toList()
+            val kept = if (storedDate == date) stored.take(count) else emptyList()
+            val words = kept.toMutableList()
+
+            val start = Math.floorMod(
+                LocalDate.parse(date).toEpochDay(),
+                dailyWordPool.size.toLong(),
+            ).toInt()
+            var offset = 0
+            while (words.size < count && offset < dailyWordPool.size) {
+                val word = dailyWordPool[(start + offset) % dailyWordPool.size].word
+                if (word !in learned && word !in words) words.add(word)
+                offset++
             }
-            prefs[KEY_LEARNED_WORDS] = prefs[KEY_LEARNED_WORDS].orEmpty() + word
+
+            val joined = words.joinToString("\n")
+            if (storedDate == date && joined == prefs[KEY_TODAY_WORDS].orEmpty()) return@edit
+            prefs[KEY_TODAY_DATE] = date
+            prefs[KEY_TODAY_WORDS] = joined
         }
     }
 
@@ -69,8 +94,9 @@ class DailyWordsStore(context: Context) {
         const val DEFAULT_DAILY_COUNT = 5
 
         private val KEY_DAILY_COUNT = intPreferencesKey("daily_count")
-        private val KEY_LEARNED_DATE = stringPreferencesKey("learned_date")
-        private val KEY_LEARNED_WORDS = stringSetPreferencesKey("learned_words")
+        private val KEY_LEARNED_ALL = stringSetPreferencesKey("learned_all")
+        private val KEY_TODAY_DATE = stringPreferencesKey("today_date")
+        private val KEY_TODAY_WORDS = stringPreferencesKey("today_words")
     }
 }
 

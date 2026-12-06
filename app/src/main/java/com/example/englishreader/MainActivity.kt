@@ -229,6 +229,8 @@ private fun EnglishReaderApp() {
             settings = settings,
             speaker = speaker,
             store = dailyWords,
+            repository = repository,
+            vocabulary = vocabulary,
             onBack = { screen = Screen.More },
         )
 
@@ -268,6 +270,7 @@ private fun EnglishReaderApp() {
             vocabulary = vocabulary,
             settings = settings,
             speaker = speaker,
+            repository = repository,
             onBack = {
                 vocabularyCount = vocabulary.all().size
                 screen = Screen.Shelf

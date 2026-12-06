@@ -1,4 +1,4 @@
-package com.example.englishreader.ui
+﻿package com.example.englishreader.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -12,16 +12,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,16 +37,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.englishreader.data.DictionaryRepository
 import com.example.englishreader.data.ReaderSettings
 import com.example.englishreader.data.TtsEngine
 import com.example.englishreader.data.VocabularyStore
+import com.example.englishreader.data.WordExample
 import com.example.englishreader.data.WordInfo
+import com.example.englishreader.data.dailyWordPool
 import com.example.englishreader.tts.Speaker
 import java.util.Locale
+
+private data class VocabularyPick(val word: String, val sentence: String)
+
+private fun withExample(info: WordInfo): WordInfo {
+    if (info.examples.isNotEmpty()) return info
+    val daily = dailyWordPool.firstOrNull { it.word.equals(info.word, ignoreCase = true) } ?: return info
+    return info.copy(examples = listOf(WordExample(daily.example, daily.exampleZh)))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,10 +66,12 @@ fun VocabularyScreen(
     vocabulary: VocabularyStore,
     settings: ReaderSettings,
     speaker: Speaker,
+    repository: DictionaryRepository,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    var words by remember { mutableStateOf(vocabulary.all()) }
+    var words by remember { mutableStateOf(vocabulary.all().map(::withExample)) }
+    var picked by remember { mutableStateOf<VocabularyPick?>(null) }
 
     BackHandler(onBack = onBack)
 
@@ -62,8 +79,8 @@ fun VocabularyScreen(
         onDispose { speaker.stop() }
     }
 
-    fun speak(word: String) {
-        val started = speaker.speak(word, Locale.US, settings) { message ->
+    fun speak(text: String, locale: Locale) {
+        val started = speaker.speak(text, locale, settings) { message ->
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
         if (!started && settings.ttsEngine == TtsEngine.SYSTEM) {
@@ -93,14 +110,15 @@ fun VocabularyScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "生词本还是空的\n阅读时点开单词，点“☆ 收藏”就会出现在这里",
+                    text = "生词本还是空的\n阅读或每日学单词时点“☆ 收藏”就会出现在这里",
                     textAlign = TextAlign.Center,
                     lineHeight = 26.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 340.dp),
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(
                     start = 20.dp,
@@ -108,53 +126,80 @@ fun VocabularyScreen(
                     top = 8.dp,
                     bottom = 24.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(words, key = { it.word.lowercase() }) { info ->
+                items(words, key = { it.word.lowercase(Locale.US) }) { info ->
                     VocabularyCard(
                         info = info,
-                        onSpeak = { speak(info.word) },
+                        onSpeak = ::speak,
+                        onLookup = { word, sentence -> picked = VocabularyPick(word, sentence) },
                         onRemove = {
                             vocabulary.remove(info.word)
-                            words = vocabulary.all()
+                            words = vocabulary.all().map(::withExample)
                         },
                     )
                 }
             }
         }
     }
+
+    val current = picked
+    if (current != null) {
+        WordSheet(
+            word = current.word,
+            sentence = current.sentence,
+            settings = settings,
+            repository = repository,
+            speaker = speaker,
+            vocabulary = vocabulary,
+            onDismiss = {
+                picked = null
+                words = vocabulary.all().map(::withExample)
+            },
+        )
+    }
 }
 
 @Composable
-private fun VocabularyCard(info: WordInfo, onSpeak: () -> Unit, onRemove: () -> Unit) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+private fun VocabularyCard(
+    info: WordInfo,
+    onSpeak: (String, Locale) -> Unit,
+    onLookup: (String, String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = info.word,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onSpeak) {
-                    Text("🔊", fontSize = 18.sp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = info.word,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    val phonetic = listOfNotNull(
+                        info.phoneticUk?.let { "英 /${it.trim('/')}/" },
+                        info.phoneticUs?.let { "美 /${it.trim('/')}/" },
+                    ).ifEmpty {
+                        listOfNotNull(info.phoneticGeneral?.let { "/${it.trim('/')}/" })
+                    }
+                    if (phonetic.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = phonetic.joinToString("   "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                SpeakIcon { onSpeak(info.word, Locale.US) }
                 TextButton(onClick = onRemove) {
                     Text("删除")
                 }
-            }
-            val phonetic = listOfNotNull(
-                info.phoneticUk?.let { "英 /${it.trim('/')}/" },
-                info.phoneticUs?.let { "美 /${it.trim('/')}/" },
-            ).ifEmpty {
-                listOfNotNull(info.phoneticGeneral?.let { "/${it.trim('/')}/" })
-            }
-            if (phonetic.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = phonetic.joinToString("   "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             if (!info.translation.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
@@ -162,6 +207,38 @@ private fun VocabularyCard(info: WordInfo, onSpeak: () -> Unit, onRemove: () -> 
                     text = info.translation,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+
+            val example = info.examples.firstOrNull()
+            if (example != null) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "例句",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        LookupText(
+                            text = example.english,
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 22.sp,
+                            onWordClick = { word -> onLookup(word, example.english) },
+                        )
+                        if (!example.chinese.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = example.chinese,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    SpeakIcon { onSpeak(example.english, Locale.US) }
+                }
             }
         }
     }

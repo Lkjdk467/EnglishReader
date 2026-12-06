@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,17 +13,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -33,22 +38,31 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.englishreader.data.DailyWord
 import com.example.englishreader.data.DailyWordsState
 import com.example.englishreader.data.DailyWordsStore
+import com.example.englishreader.data.DictionaryRepository
 import com.example.englishreader.data.ReaderSettings
 import com.example.englishreader.data.TtsEngine
+import com.example.englishreader.data.VocabularyStore
+import com.example.englishreader.data.WordExample
+import com.example.englishreader.data.WordInfo
 import com.example.englishreader.data.dailyWordCounts
-import com.example.englishreader.data.dailyWordsFor
+import com.example.englishreader.data.dailyWordPool
 import com.example.englishreader.tts.Speaker
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -57,12 +71,16 @@ import java.util.Locale
 
 private val dailyDateFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)
 
+private data class DailyPick(val word: String, val sentence: String)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DailyWordsScreen(
     settings: ReaderSettings,
     speaker: Speaker,
     store: DailyWordsStore,
+    repository: DictionaryRepository,
+    vocabulary: VocabularyStore,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -71,9 +89,22 @@ fun DailyWordsScreen(
 
     val today = LocalDate.now()
     val todayKey = today.toString()
-    val words = remember(today, state.dailyCount) { dailyWordsFor(today, state.dailyCount) }
-    val learned = state.learnedOn(todayKey)
-    val learnedCount = words.count { it.word in learned }
+    val wordsByWord = remember { dailyWordPool.associateBy { it.word } }
+    val ready = state.todayDate == todayKey
+    val words = remember(ready, state.todayWords) {
+        if (ready) state.todayWords.mapNotNull { wordsByWord[it] } else emptyList()
+    }
+    val learnedCount = words.count { it.word in state.learnedAll }
+    val exhausted = dailyWordPool.all { it.word in state.learnedAll }
+
+    var favoriteKeys by remember {
+        mutableStateOf(vocabulary.all().map { it.word.lowercase(Locale.US) }.toSet())
+    }
+    var picked by remember { mutableStateOf<DailyPick?>(null) }
+
+    LaunchedEffect(todayKey, state.dailyCount) {
+        store.ensureToday(todayKey, state.dailyCount)
+    }
 
     BackHandler(onBack = onBack)
 
@@ -81,15 +112,34 @@ fun DailyWordsScreen(
         onDispose { speaker.stop() }
     }
 
-    fun speak(word: DailyWord) {
-        val started = speaker.speak(word.word, Locale.US, settings) { message ->
+    fun speak(word: String) {
+        val started = speaker.speak(word, Locale.US, settings) { message ->
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
         if (!started && settings.ttsEngine == TtsEngine.SYSTEM) {
             Toast.makeText(context, "语音引擎还没准备好，请稍后再试", Toast.LENGTH_SHORT).show()
-            return
         }
-        if (started) scope.launch { store.markLearned(todayKey, word.word) }
+    }
+
+    fun markLearned(word: DailyWord) {
+        if (word.word in state.learnedAll) return
+        scope.launch {
+            store.markLearned(word.word)
+            Toast.makeText(context, "已标记为已学", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun toggleFavorite(word: DailyWord) {
+        val key = word.word.lowercase(Locale.US)
+        if (key in favoriteKeys) {
+            vocabulary.remove(word.word)
+            favoriteKeys = favoriteKeys - key
+            Toast.makeText(context, "已从生词本移除", Toast.LENGTH_SHORT).show()
+        } else {
+            vocabulary.save(word.toWordInfo())
+            favoriteKeys = favoriteKeys + key
+            Toast.makeText(context, "已收藏到生词本", Toast.LENGTH_SHORT).show()
+        }
     }
 
     Scaffold(
@@ -108,14 +158,16 @@ fun DailyWordsScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 520.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "header") {
+            item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                 DailyHeader(
                     dateText = today.format(dailyDateFormatter),
                     learned = learnedCount,
@@ -124,14 +176,41 @@ fun DailyWordsScreen(
                     onCountChange = { count -> scope.launch { store.setDailyCount(count) } },
                 )
             }
-            items(words, key = { it.word }) { word ->
-                DailyWordCard(
-                    word = word,
-                    learned = word.word in learned,
-                    onSpeak = { speak(word) },
-                )
+            if (ready && (exhausted || words.isEmpty())) {
+                item(key = "finished", span = { GridItemSpan(maxLineSpan) }) {
+                    DailyWordsFinishedCard()
+                }
+            } else {
+                items(words, key = { it.word }) { word ->
+                    val favorite = word.word.lowercase(Locale.US) in favoriteKeys
+                    DailyWordCard(
+                        word = word,
+                        learned = word.word in state.learnedAll,
+                        favorited = favorite,
+                        onSpeak = { speak(word.word) },
+                        onToggleFavorite = { toggleFavorite(word) },
+                        onMarkLearned = { markLearned(word) },
+                        onExampleWordClick = { picked = DailyPick(it, word.example) },
+                    )
+                }
             }
         }
+    }
+
+    val current = picked
+    if (current != null) {
+        WordSheet(
+            word = current.word,
+            sentence = current.sentence,
+            settings = settings,
+            repository = repository,
+            speaker = speaker,
+            vocabulary = vocabulary,
+            onDismiss = {
+                picked = null
+                favoriteKeys = vocabulary.all().map { it.word.lowercase(Locale.US) }.toSet()
+            },
+        )
     }
 }
 
@@ -191,53 +270,199 @@ private fun DailyHeader(
 }
 
 @Composable
-private fun DailyWordCard(word: DailyWord, learned: Boolean, onSpeak: () -> Unit) {
+private fun DailyWordsFinishedCard() {
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(16.dp),
         shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = word.word,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable(onClick = onSpeak),
-                        )
-                        if (learned) {
-                            Text(
-                                text = "✓ 已学",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = word.phonetic,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                SpeakIcon(onClick = onSpeak)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(word.meaning, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("🎉", fontSize = 30.sp)
             Spacer(Modifier.height(10.dp))
-            Text(word.example, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(4.dp))
             Text(
-                text = word.exampleZh,
+                text = "今日词库已学完，请等待更新",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "${dailyWordPool.size} 个单词已经全部学过，明天再来看看新内容",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
     }
 }
+
+@Composable
+private fun DailyWordCard(
+    word: DailyWord,
+    learned: Boolean,
+    favorited: Boolean,
+    onSpeak: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onMarkLearned: () -> Unit,
+    onExampleWordClick: (String) -> Unit,
+) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 480.dp) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Column(Modifier.weight(0.42f)) {
+                        DailyWordHeader(
+                            word = word,
+                            learned = learned,
+                            favorited = favorited,
+                            onSpeak = onSpeak,
+                            onToggleFavorite = onToggleFavorite,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(word.meaning, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(14.dp))
+                        MarkLearnedButton(learned = learned, onMark = onMarkLearned)
+                    }
+                    DailyExample(
+                        word = word,
+                        modifier = Modifier.weight(0.58f),
+                        onWordClick = onExampleWordClick,
+                    )
+                }
+            } else {
+                Column(Modifier.padding(16.dp)) {
+                    DailyWordHeader(
+                        word = word,
+                        learned = learned,
+                        favorited = favorited,
+                        onSpeak = onSpeak,
+                        onToggleFavorite = onToggleFavorite,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(word.meaning, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+                    DailyExample(word = word, onWordClick = onExampleWordClick)
+                    Spacer(Modifier.height(12.dp))
+                    MarkLearnedButton(learned = learned, onMark = onMarkLearned)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyWordHeader(
+    word: DailyWord,
+    learned: Boolean,
+    favorited: Boolean,
+    onSpeak: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = word.word,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(onClick = onSpeak),
+                )
+                if (learned) {
+                    Text(
+                        text = "✓ 已学",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = word.phonetic,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onToggleFavorite) {
+            Text(
+                text = if (favorited) "★" else "☆",
+                fontSize = 20.sp,
+                color = if (favorited) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        SpeakIcon(onClick = onSpeak)
+    }
+}
+
+@Composable
+private fun DailyExample(
+    word: DailyWord,
+    modifier: Modifier = Modifier,
+    onWordClick: (String) -> Unit,
+) {
+    Column(modifier) {
+        Text(
+            text = "例句",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        LookupText(
+            text = word.example,
+            style = MaterialTheme.typography.bodyMedium,
+            lineHeight = 22.sp,
+            onWordClick = onWordClick,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = word.exampleZh,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun MarkLearnedButton(learned: Boolean, onMark: () -> Unit) {
+    if (learned) {
+        OutlinedButton(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("✅ 已学")
+        }
+    } else {
+        FilledTonalButton(
+            onClick = onMark,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("✅ 标记为已学")
+        }
+    }
+}
+
+private fun DailyWord.toWordInfo(): WordInfo = WordInfo(
+    word = word,
+    phoneticGeneral = phonetic.trim('/'),
+    translation = meaning,
+    examples = listOf(WordExample(example, exampleZh)),
+)
