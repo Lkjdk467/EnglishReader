@@ -35,11 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.englishreader.data.Phonetic
 import com.example.englishreader.data.ReaderSettings
-import com.example.englishreader.data.TtsEngine
 import com.example.englishreader.data.consonantPhonetics
 import com.example.englishreader.data.vowelPhonetics
 import com.example.englishreader.tts.Speaker
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,13 +45,13 @@ fun PhoneticsScreen(settings: ReaderSettings, speaker: Speaker, onBack: () -> Un
     BackHandler(onBack = onBack)
     val context = LocalContext.current
 
-    fun read(word: String) {
-        val started = speaker.speak(word, Locale.US, settings) { message ->
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
-        if (!started && settings.ttsEngine == TtsEngine.SYSTEM) {
-            Toast.makeText(context, "语音引擎还没准备好，请稍后再试", Toast.LENGTH_SHORT).show()
-        }
+    fun play(phonetic: Phonetic) {
+        speaker.speakPhonetic(
+            audioUrl = phonetic.audioUrl,
+            fallbackWord = phonetic.word,
+            settings = settings,
+            onMessage = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() },
+        )
     }
 
     Scaffold(
@@ -81,8 +79,8 @@ fun PhoneticsScreen(settings: ReaderSettings, speaker: Speaker, onBack: () -> Un
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            phoneticSection("元音 · ${vowelPhonetics.size} 个", vowelPhonetics, ::read)
-            phoneticSection("辅音 · ${consonantPhonetics.size} 个", consonantPhonetics, ::read)
+            phoneticSection("元音 · ${vowelPhonetics.size} 个", vowelPhonetics, ::play)
+            phoneticSection("辅音 · ${consonantPhonetics.size} 个", consonantPhonetics, ::play)
         }
     }
 }
@@ -90,7 +88,7 @@ fun PhoneticsScreen(settings: ReaderSettings, speaker: Speaker, onBack: () -> Un
 private fun LazyGridScope.phoneticSection(
     title: String,
     phonetics: List<Phonetic>,
-    onSpeak: (String) -> Unit,
+    onSpeak: (Phonetic) -> Unit,
 ) {
     item(span = { GridItemSpan(maxLineSpan) }) {
         Text(
@@ -105,7 +103,7 @@ private fun LazyGridScope.phoneticSection(
 }
 
 @Composable
-private fun PhoneticCard(phonetic: Phonetic, onSpeak: (String) -> Unit) {
+private fun PhoneticCard(phonetic: Phonetic, onSpeak: (Phonetic) -> Unit) {
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(16.dp),
@@ -129,7 +127,7 @@ private fun PhoneticCard(phonetic: Phonetic, onSpeak: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            SpeakIcon { onSpeak(phonetic.word) }
+            SpeakIcon { onSpeak(phonetic) }
         }
     }
 }

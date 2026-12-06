@@ -138,6 +138,34 @@ class Speaker(context: Context) {
         return speakSystem(content, locale, settings, onMessage)
     }
 
+    /** 优先播放音标录音，加载或播放失败时退回系统朗读代表单词。 */
+    fun speakPhonetic(
+        audioUrl: String,
+        fallbackWord: String,
+        settings: ReaderSettings,
+        onMessage: (String) -> Unit,
+    ) {
+        if (audioUrl.isBlank()) {
+            speak(fallbackWord, Locale.US, settings, onMessage)
+            return
+        }
+        stop()
+        _state.value = SpeechState.LOADING
+        playJob = scope.launch {
+            try {
+                playAudio(audioUrl, "mp3")
+                _state.value = SpeechState.IDLE
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = SpeechState.IDLE
+                if (!speakSystem(fallbackWord, Locale.US, settings, onMessage)) {
+                    onMessage("音标音频加载失败，系统朗读也不可用")
+                }
+            }
+        }
+    }
+
     /** 朗读并等待播放结束，供全文朗读逐段排队使用；返回 false 表示没有可用的朗读引擎。 */
     suspend fun speakAwait(
         text: String,
@@ -459,8 +487,8 @@ class Speaker(context: Context) {
         done.complete(result)
     }
 
-    private suspend fun playAudio(url: String) {
-        val file = downloadAudio(url)
+    private suspend fun playAudio(url: String, extension: String = "wav") {
+        val file = downloadAudio(url, extension)
         try {
             playFile(file)
         } finally {
@@ -468,7 +496,7 @@ class Speaker(context: Context) {
         }
     }
 
-    private suspend fun downloadAudio(url: String): File = withContext(Dispatchers.IO) {
+    private suspend fun downloadAudio(url: String, extension: String): File = withContext(Dispatchers.IO) {
         // 接口返回的 OSS 地址偶尔是 http，统一走 https 避免被系统明文流量策略拦截。
         val safeUrl = if (url.startsWith("http://")) {
             "https://" + url.removePrefix("http://")
@@ -476,7 +504,7 @@ class Speaker(context: Context) {
             url
         }
         val connection = URL(safeUrl).openConnection() as HttpURLConnection
-        val file = File(appContext.cacheDir, "qwen-tts-${System.nanoTime()}.wav")
+        val file = File(appContext.cacheDir, "tts-${System.nanoTime()}.$extension")
         try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 60_000
