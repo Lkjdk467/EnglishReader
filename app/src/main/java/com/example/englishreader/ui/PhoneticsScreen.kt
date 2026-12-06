@@ -47,7 +47,7 @@ fun PhoneticsScreen(settings: ReaderSettings, speaker: Speaker, onBack: () -> Un
 
     fun play(phonetic: Phonetic) {
         speaker.speakPhonetic(
-            audioUrl = phonetic.audioUrl,
+            audioRes = phonetic.audioRes,
             fallbackWord = phonetic.word,
             settings = settings,
             onMessage = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() },
