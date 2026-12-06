@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.example.englishreader.data.BookFormat
 import com.example.englishreader.data.BookStore
+import com.example.englishreader.data.DailyWordsStore
 import com.example.englishreader.data.DictionaryRepository
 import com.example.englishreader.data.HomeBackgroundStore
 import com.example.englishreader.data.ReaderSettingsStore
@@ -36,6 +37,7 @@ import com.example.englishreader.data.RecentBook
 import com.example.englishreader.data.VocabularyStore
 import com.example.englishreader.tts.Speaker
 import com.example.englishreader.ui.BookshelfScreen
+import com.example.englishreader.ui.DailyWordsScreen
 import com.example.englishreader.ui.EnglishReaderTheme
 import com.example.englishreader.ui.MoreScreen
 import com.example.englishreader.ui.NanSplashOverlay
@@ -96,6 +98,7 @@ private sealed interface Screen {
     data object Shelf : Screen
     data object Translate : Screen
     data object More : Screen
+    data object DailyWords : Screen
     data object Phonetics : Screen
     data object Vocabulary : Screen
     data object Note : Screen
@@ -113,6 +116,7 @@ private fun EnglishReaderApp() {
     val settingsStore = remember { ReaderSettingsStore(context) }
     val backgroundStore = remember { HomeBackgroundStore(context) }
     val vocabulary = remember { VocabularyStore(context) }
+    val dailyWords = remember { DailyWordsStore(context) }
 
     var settings by remember { mutableStateOf(settingsStore.load()) }
     var homeBackground by remember { mutableStateOf(backgroundStore.load()) }
@@ -217,8 +221,16 @@ private fun EnglishReaderApp() {
                 onOpenShelf = { screen = Screen.Shelf },
                 onOpenTranslate = { screen = Screen.Translate },
                 onOpenPhonetics = { screen = Screen.Phonetics },
+                onOpenDailyWords = { screen = Screen.DailyWords },
             )
         }
+
+        Screen.DailyWords -> DailyWordsScreen(
+            settings = settings,
+            speaker = speaker,
+            store = dailyWords,
+            onBack = { screen = Screen.More },
+        )
 
         Screen.Phonetics -> PhoneticsScreen(
             settings = settings,

@@ -29,6 +29,7 @@ fun MoreScreen(
     onOpenShelf: () -> Unit,
     onOpenTranslate: () -> Unit,
     onOpenPhonetics: () -> Unit,
+    onOpenDailyWords: () -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -56,35 +57,50 @@ fun MoreScreen(
                 .padding(padding)
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
-            Surface(
-                color = Color.White,
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 1.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onOpenPhonetics),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("英语音标大全", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "48 个国际音标，点小喇叭听标准发音",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = "›",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            MoreEntryCard(
+                title = "每日学单词",
+                subtitle = "每天 5/10/20 个，单词、音标和例句",
+                onClick = onOpenDailyWords,
+            )
+            Spacer(Modifier.height(12.dp))
+            MoreEntryCard(
+                title = "英语音标大全",
+                subtitle = "48 个国际音标，点小喇叭听标准发音",
+                onClick = onOpenPhonetics,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreEntryCard(title: String, subtitle: String, onClick: () -> Unit) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
