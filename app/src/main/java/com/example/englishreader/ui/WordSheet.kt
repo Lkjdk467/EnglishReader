@@ -74,9 +74,41 @@ fun WordSheet(
     onAdjustSelection: (() -> Unit)? = null,
     autoTranslate: Boolean = false,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        scrimColor = Color.Black.copy(alpha = 0.3f),
+    ) {
+        WordLookupBody(
+            word = word,
+            sentence = sentence,
+            settings = settings,
+            repository = repository,
+            speaker = speaker,
+            vocabulary = vocabulary,
+            onAdjustSelection = onAdjustSelection,
+            autoTranslate = autoTranslate,
+        )
+    }
+}
+
+@Composable
+internal fun WordLookupBody(
+    word: String,
+    sentence: String?,
+    settings: ReaderSettings,
+    repository: DictionaryRepository,
+    speaker: Speaker,
+    vocabulary: VocabularyStore,
+    modifier: Modifier = Modifier,
+    onAdjustSelection: (() -> Unit)? = null,
+    autoTranslate: Boolean = false,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
     var ui by remember(word) { mutableStateOf<LookupUi>(LookupUi.Loading) }
     var favorited by remember(word) { mutableStateOf(vocabulary.contains(word)) }
@@ -134,181 +166,174 @@ fun WordSheet(
         if (autoTranslate && showSentence) translateSentence(sentence)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        scrimColor = Color.Black.copy(alpha = 0.3f),
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = maxSheetHeight)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxSheetHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = word,
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = word,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { copy(word, "已复制") }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_content_copy),
+                    contentDescription = "复制单词",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton(onClick = { copy(word, "已复制") }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_content_copy),
-                        contentDescription = "复制单词",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        val info = (ui as? LookupUi.Done)?.info
-                        if (favorited) {
-                            vocabulary.remove(word)
-                            favorited = false
-                            Toast.makeText(context, "已从生词本移除", Toast.LENGTH_SHORT).show()
-                        } else if (info != null) {
-                            vocabulary.save(info.copy(word = word))
-                            favorited = true
-                            Toast.makeText(context, "已收藏到生词本", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    enabled = ui is LookupUi.Done,
-                ) {
-                    Text(
-                        text = if (favorited) "★" else "☆",
-                        fontSize = 20.sp,
-                        color = if (favorited) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
             }
-            Spacer(Modifier.height(4.dp))
-
-            when (val state = ui) {
-                LookupUi.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("查询中…", style = MaterialTheme.typography.bodyMedium)
-                }
-
-                is LookupUi.Done -> {
-                    val info = state.info
-                    val translation = info.translation?.trim()?.takeIf { it.isNotEmpty() }
-                    val phonetics = listOfNotNull(
-                        info.phoneticUk?.let { "英" to it },
-                        info.phoneticUs?.let { "美" to it },
-                    ).ifEmpty {
-                        listOfNotNull(info.phoneticGeneral?.let { "音标" to it })
+            IconButton(
+                onClick = {
+                    val info = (ui as? LookupUi.Done)?.info
+                    if (favorited) {
+                        vocabulary.remove(word)
+                        favorited = false
+                        Toast.makeText(context, "已从生词本移除", Toast.LENGTH_SHORT).show()
+                    } else if (info != null) {
+                        vocabulary.save(info.copy(word = word))
+                        favorited = true
+                        Toast.makeText(context, "已收藏到生词本", Toast.LENGTH_SHORT).show()
                     }
-                    if (phonetics.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            phonetics.forEach { (label, value) -> PhoneticRow(label, value) }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SpeakChip("朗读英文") { read(word, Locale.US) }
-                        SpeakChip(
-                            text = "朗读中文",
-                            enabled = translation != null,
-                            onClick = { translation?.let { read(it, Locale.CHINA) } },
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-
-                    if (translation == null) {
-                        Text(
-                            text = "未查到中文释义，请检查网络后重试",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                },
+                enabled = ui is LookupUi.Done,
+            ) {
+                Text(
+                    text = if (favorited) "★" else "☆",
+                    fontSize = 20.sp,
+                    color = if (favorited) {
+                        MaterialTheme.colorScheme.primary
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            translation.lines()
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() }
-                                .forEach { line ->
-                                    Text(line, style = MaterialTheme.typography.bodyLarge)
-                                }
-                        }
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+
+        when (val state = ui) {
+            LookupUi.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("查询中…", style = MaterialTheme.typography.bodyMedium)
+            }
+
+            is LookupUi.Done -> {
+                val info = state.info
+                val translation = info.translation?.trim()?.takeIf { it.isNotEmpty() }
+                val phonetics = listOfNotNull(
+                    info.phoneticUk?.let { "英" to it },
+                    info.phoneticUs?.let { "美" to it },
+                ).ifEmpty {
+                    listOfNotNull(info.phoneticGeneral?.let { "音标" to it })
+                }
+                if (phonetics.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        phonetics.forEach { (label, value) -> PhoneticRow(label, value) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeakChip("朗读英文") { read(word, Locale.US) }
+                    SpeakChip(
+                        text = "朗读中文",
+                        enabled = translation != null,
+                        onClick = { translation?.let { read(it, Locale.CHINA) } },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+
+                if (translation == null) {
+                    Text(
+                        text = "未查到中文释义，请检查网络后重试",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        translation.lines()
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .forEach { line ->
+                                Text(line, style = MaterialTheme.typography.bodyLarge)
+                            }
                     }
                 }
             }
+        }
 
-            StopSpeechButton(speechState) { speaker.stop() }
+        StopSpeechButton(speechState) { speaker.stop() }
 
-            if (showSentence) {
-                Spacer(Modifier.height(18.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            text = "选中内容",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(sentence, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(
-                        onClick = { copy(sentence, "已复制选中文本") },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("复制选中文本")
-                    }
-                    if (onAdjustSelection != null) {
-                        OutlinedButton(
-                            onClick = onAdjustSelection,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("调整选区")
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = { scope.launch { translateSentence(sentence) } },
-                    enabled = !translating && sentenceTranslation == null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (translating) "翻译中…" else "翻译整句")
-                }
-
-                val translation = sentenceTranslation
-                if (translation != null) {
-                    Spacer(Modifier.height(12.dp))
+        if (showSentence) {
+            Spacer(Modifier.height(18.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Column(Modifier.padding(14.dp)) {
                     Text(
-                        text = "译文",
+                        text = "选中内容",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(translation, style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SpeakChip("朗读原文") { read(sentence, Locale.US) }
-                        SpeakChip("朗读译文") { read(translation, Locale.CHINA) }
-                    }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(sentence, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { copy(sentence, "已复制选中文本") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("复制选中文本")
+                }
+                if (onAdjustSelection != null) {
                     OutlinedButton(
-                        onClick = { copy(translation, "已复制译文") },
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onAdjustSelection,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text("复制译文")
+                        Text("调整选区")
                     }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = { scope.launch { translateSentence(sentence) } },
+                enabled = !translating && sentenceTranslation == null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (translating) "翻译中…" else "翻译整句")
+            }
+
+            val translation = sentenceTranslation
+            if (translation != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "译文",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(translation, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeakChip("朗读原文") { read(sentence, Locale.US) }
+                    SpeakChip("朗读译文") { read(translation, Locale.CHINA) }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { copy(translation, "已复制译文") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("复制译文")
                 }
             }
         }

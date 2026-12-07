@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +36,7 @@ import com.example.englishreader.data.ReaderSettingsStore
 import com.example.englishreader.data.ReaderTheme
 import com.example.englishreader.data.RecentBook
 import com.example.englishreader.data.VocabularyStore
+import com.example.englishreader.overlay.OverlayDictationService
 import com.example.englishreader.tts.Speaker
 import com.example.englishreader.ui.BookshelfScreen
 import com.example.englishreader.ui.DailyWordsScreen
@@ -88,6 +90,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) OverlayDictationService.stop(this)
         splashSound?.release()
         splashSound = null
         super.onDestroy()
@@ -139,6 +142,30 @@ private fun EnglishReaderApp() {
             speaker.shutdown()
             vocabulary.close()
         }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!settings.floatingDictation) return@LaunchedEffect
+        if (!Settings.canDrawOverlays(context)) {
+            val disabled = settings.copy(floatingDictation = false)
+            settings = disabled
+            settingsStore.save(disabled)
+            return@LaunchedEffect
+        }
+        OverlayDictationService.start(context)
+    }
+
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        if (!Settings.canDrawOverlays(context)) {
+            Toast.makeText(context, "未获得悬浮窗权限", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        val next = settings.copy(floatingDictation = true)
+        settings = next
+        settingsStore.save(next)
+        OverlayDictationService.start(context)
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -251,6 +278,29 @@ private fun EnglishReaderApp() {
             onBackgroundChange = {
                 homeBackground = it
                 backgroundStore.save(it)
+            },
+            onFloatingDictationChange = { enabled ->
+                if (enabled) {
+                    if (Settings.canDrawOverlays(context)) {
+                        val next = settings.copy(floatingDictation = true)
+                        settings = next
+                        settingsStore.save(next)
+                        OverlayDictationService.start(context)
+                    } else {
+                        Toast.makeText(context, "请先允许显示在其他应用上层", Toast.LENGTH_SHORT).show()
+                        overlayLauncher.launch(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    }
+                } else {
+                    val next = settings.copy(floatingDictation = false)
+                    settings = next
+                    settingsStore.save(next)
+                    OverlayDictationService.stop(context)
+                }
             },
             onBack = { screen = Screen.Shelf },
             onOpenSupport = { screen = Screen.Support },

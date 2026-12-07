@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -59,6 +60,7 @@ fun SettingsScreen(
     speaker: Speaker,
     background: HomeBackground,
     onBackgroundChange: (HomeBackground) -> Unit,
+    onFloatingDictationChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onOpenSupport: () -> Unit,
 ) {
@@ -129,7 +131,30 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("开启悬浮默写窗", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "在屏幕上显示可拖动小球，随时看中文默写英文单词",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = settings.floatingDictation,
+                    onCheckedChange = onFloatingDictationChange,
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(18.dp))
             Text("主页背景设置", style = MaterialTheme.typography.titleSmall)
