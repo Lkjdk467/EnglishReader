@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,13 +14,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -47,8 +51,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +89,7 @@ fun DailyWordsScreen(
     repository: DictionaryRepository,
     vocabulary: VocabularyStore,
     onBack: () -> Unit,
+    onOpenLearned: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -99,6 +107,9 @@ fun DailyWordsScreen(
 
     var favoriteKeys by remember {
         mutableStateOf(vocabulary.all().map { it.word.lowercase(Locale.US) }.toSet())
+    }
+    var sentenceFavoriteKeys by remember {
+        mutableStateOf(vocabulary.sentences().map { it.english.lowercase(Locale.US) }.toSet())
     }
     var picked by remember { mutableStateOf<DailyPick?>(null) }
 
@@ -142,6 +153,19 @@ fun DailyWordsScreen(
         }
     }
 
+    fun toggleSentenceFavorite(word: DailyWord) {
+        val key = word.example.lowercase(Locale.US)
+        if (key in sentenceFavoriteKeys) {
+            vocabulary.removeSentence(word.example)
+            sentenceFavoriteKeys = sentenceFavoriteKeys - key
+            Toast.makeText(context, "已取消收藏句子", Toast.LENGTH_SHORT).show()
+        } else {
+            vocabulary.saveSentence(word.example, word.exampleZh)
+            sentenceFavoriteKeys = sentenceFavoriteKeys + key
+            Toast.makeText(context, "已收藏句子", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -150,6 +174,11 @@ fun DailyWordsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenLearned) {
+                        Icon(Icons.Filled.Check, contentDescription = "已学单词本")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -187,8 +216,11 @@ fun DailyWordsScreen(
                         word = word,
                         learned = word.word in state.learnedAll,
                         favorited = favorite,
+                        sentenceFavorited = word.example.lowercase(Locale.US) in sentenceFavoriteKeys,
                         onSpeak = { speak(word.word) },
                         onToggleFavorite = { toggleFavorite(word) },
+                        onSpeakSentence = { speak(word.example) },
+                        onToggleFavoriteSentence = { toggleSentenceFavorite(word) },
                         onMarkLearned = { markLearned(word) },
                         onExampleWordClick = { picked = DailyPick(it, word.example) },
                     )
@@ -305,8 +337,11 @@ private fun DailyWordCard(
     word: DailyWord,
     learned: Boolean,
     favorited: Boolean,
+    sentenceFavorited: Boolean,
     onSpeak: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onSpeakSentence: () -> Unit,
+    onToggleFavoriteSentence: () -> Unit,
     onMarkLearned: () -> Unit,
     onExampleWordClick: (String) -> Unit,
 ) {
@@ -338,7 +373,10 @@ private fun DailyWordCard(
                     DailyExample(
                         word = word,
                         modifier = Modifier.weight(0.58f),
+                        sentenceFavorited = sentenceFavorited,
                         onWordClick = onExampleWordClick,
+                        onSpeakSentence = onSpeakSentence,
+                        onToggleFavoriteSentence = onToggleFavoriteSentence,
                     )
                 }
             } else {
@@ -355,7 +393,13 @@ private fun DailyWordCard(
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(10.dp))
-                    DailyExample(word = word, onWordClick = onExampleWordClick)
+                    DailyExample(
+                        word = word,
+                        sentenceFavorited = sentenceFavorited,
+                        onWordClick = onExampleWordClick,
+                        onSpeakSentence = onSpeakSentence,
+                        onToggleFavoriteSentence = onToggleFavoriteSentence,
+                    )
                     Spacer(Modifier.height(12.dp))
                     MarkLearnedButton(learned = learned, onMark = onMarkLearned)
                 }
@@ -415,8 +459,11 @@ private fun DailyWordHeader(
 @Composable
 private fun DailyExample(
     word: DailyWord,
+    sentenceFavorited: Boolean,
     modifier: Modifier = Modifier,
     onWordClick: (String) -> Unit,
+    onSpeakSentence: () -> Unit,
+    onToggleFavoriteSentence: () -> Unit,
 ) {
     Column(modifier) {
         Text(
@@ -425,17 +472,55 @@ private fun DailyExample(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
-        LookupText(
-            text = word.example,
-            style = MaterialTheme.typography.bodyMedium,
-            lineHeight = 22.sp,
-            onWordClick = onWordClick,
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            LookupText(
+                text = word.example,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                lineHeight = 22.sp,
+                onWordClick = onWordClick,
+            )
+            Row(
+                modifier = Modifier.padding(start = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SpeakIcon(onClick = onSpeakSentence)
+                SentenceFavoriteIcon(
+                    favorited = sentenceFavorited,
+                    onClick = onToggleFavoriteSentence,
+                )
+            }
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             text = word.exampleZh,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 收藏例句：点击区域独立，不会触发英文例句上的点词查词。 */
+@Composable
+private fun SentenceFavoriteIcon(favorited: Boolean, onClick: () -> Unit) {
+    val label = if (favorited) "取消收藏句子" else "收藏句子"
+    Box(
+        modifier = Modifier
+            .padding(start = 2.dp)
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (favorited) "★" else "☆",
+            fontSize = 20.sp,
+            color = if (favorited) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         )
     }
 }

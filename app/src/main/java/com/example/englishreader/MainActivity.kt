@@ -39,6 +39,7 @@ import com.example.englishreader.tts.Speaker
 import com.example.englishreader.ui.BookshelfScreen
 import com.example.englishreader.ui.DailyWordsScreen
 import com.example.englishreader.ui.EnglishReaderTheme
+import com.example.englishreader.ui.LearnedWordsScreen
 import com.example.englishreader.ui.MoreScreen
 import com.example.englishreader.ui.NanSplashOverlay
 import com.example.englishreader.ui.NoteScreen
@@ -99,6 +100,7 @@ private sealed interface Screen {
     data object Translate : Screen
     data object More : Screen
     data object DailyWords : Screen
+    data object LearnedWords : Screen
     data object Phonetics : Screen
     data object Vocabulary : Screen
     data object Note : Screen
@@ -232,6 +234,12 @@ private fun EnglishReaderApp() {
             repository = repository,
             vocabulary = vocabulary,
             onBack = { screen = Screen.More },
+            onOpenLearned = { screen = Screen.LearnedWords },
+        )
+
+        Screen.LearnedWords -> LearnedWordsScreen(
+            store = dailyWords,
+            onBack = { screen = Screen.DailyWords },
         )
 
         Screen.Phonetics -> PhoneticsScreen(

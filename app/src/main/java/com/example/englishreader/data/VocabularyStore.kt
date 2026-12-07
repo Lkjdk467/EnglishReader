@@ -6,6 +6,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Locale
 
+data class SavedSentence(
+    val english: String,
+    val chinese: String?,
+)
+
 class VocabularyStore(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
@@ -22,6 +27,7 @@ class VocabularyStore(context: Context) :
                 "example_zh TEXT, " +
                 "created_at INTEGER NOT NULL)"
         )
+        createSentenceTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -29,6 +35,17 @@ class VocabularyStore(context: Context) :
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN example_en TEXT")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN example_zh TEXT")
         }
+        if (oldVersion < 3) createSentenceTable(db)
+    }
+
+    private fun createSentenceTable(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS $SENTENCE_TABLE (" +
+                "sentence_key TEXT PRIMARY KEY, " +
+                "english TEXT NOT NULL, " +
+                "chinese TEXT, " +
+                "created_at INTEGER NOT NULL)"
+        )
     }
 
     fun save(info: WordInfo) {
@@ -102,9 +119,51 @@ class VocabularyStore(context: Context) :
         return words
     }
 
+    fun saveSentence(english: String, chinese: String?) {
+        val values = ContentValues().apply {
+            put("sentence_key", english.lowercase(Locale.US))
+            put("english", english)
+            put("chinese", chinese)
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict(
+            SENTENCE_TABLE,
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
+
+    fun removeSentence(english: String) {
+        writableDatabase.delete(
+            SENTENCE_TABLE,
+            "sentence_key = ?",
+            arrayOf(english.lowercase(Locale.US)),
+        )
+    }
+
+    fun sentences(): List<SavedSentence> {
+        val sentences = ArrayList<SavedSentence>()
+        readableDatabase.query(
+            SENTENCE_TABLE,
+            arrayOf("english", "chinese"),
+            null,
+            null,
+            null,
+            null,
+            "created_at DESC",
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                sentences.add(SavedSentence(cursor.getString(0), cursor.getString(1)))
+            }
+        }
+        return sentences
+    }
+
     private companion object {
         const val DB_NAME = "vocabulary.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
         const val TABLE = "words"
+        const val SENTENCE_TABLE = "sentences"
     }
 }

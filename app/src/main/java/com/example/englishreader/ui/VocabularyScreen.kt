@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -23,8 +24,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,16 +37,20 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.englishreader.R
 import com.example.englishreader.data.DictionaryRepository
 import com.example.englishreader.data.ReaderSettings
+import com.example.englishreader.data.SavedSentence
 import com.example.englishreader.data.TtsEngine
 import com.example.englishreader.data.VocabularyStore
 import com.example.englishreader.data.WordExample
@@ -71,7 +78,9 @@ fun VocabularyScreen(
 ) {
     val context = LocalContext.current
     var words by remember { mutableStateOf(vocabulary.all().map(::withExample)) }
+    var sentences by remember { mutableStateOf(vocabulary.sentences()) }
     var picked by remember { mutableStateOf<VocabularyPick?>(null) }
+    var tab by rememberSaveable { mutableStateOf(0) }
 
     BackHandler(onBack = onBack)
 
@@ -91,54 +100,94 @@ fun VocabularyScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text("我的生词本") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+            Column {
+                TopAppBar(
+                    title = { Text("我的生词本") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
+                )
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    Tab(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        text = { Text("收藏的单词") },
+                    )
+                    Tab(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        text = { Text("收藏的句子") },
+                    )
+                }
+            }
         },
     ) { padding ->
-        if (words.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
+        if (tab == 0) {
+            if (words.isEmpty()) {
+                VocabularyEmptyState(
                     text = "生词本还是空的\n阅读或每日学单词时点“☆ 收藏”就会出现在这里",
-                    textAlign = TextAlign.Center,
-                    lineHeight = 26.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(padding),
                 )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 340.dp),
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 8.dp,
+                        bottom = 24.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(words, key = { it.word.lowercase(Locale.US) }) { info ->
+                        VocabularyCard(
+                            info = info,
+                            onSpeak = ::speak,
+                            onLookup = { word, sentence -> picked = VocabularyPick(word, sentence) },
+                            onRemove = {
+                                vocabulary.remove(info.word)
+                                words = vocabulary.all().map(::withExample)
+                            },
+                        )
+                    }
+                }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 340.dp),
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = 8.dp,
-                    bottom = 24.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(words, key = { it.word.lowercase(Locale.US) }) { info ->
-                    VocabularyCard(
-                        info = info,
-                        onSpeak = ::speak,
-                        onLookup = { word, sentence -> picked = VocabularyPick(word, sentence) },
-                        onRemove = {
-                            vocabulary.remove(info.word)
-                            words = vocabulary.all().map(::withExample)
-                        },
-                    )
+            if (sentences.isEmpty()) {
+                VocabularyEmptyState(
+                    text = "还没有收藏句子\n在每日学单词的例句旁点“☆”就会出现在这里",
+                    modifier = Modifier.padding(padding),
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 340.dp),
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 8.dp,
+                        bottom = 24.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(sentences, key = { it.english.lowercase(Locale.US) }) { sentence ->
+                        SentenceCard(
+                            sentence = sentence,
+                            onSpeak = { speak(sentence.english, Locale.US) },
+                            onRemove = {
+                                vocabulary.removeSentence(sentence.english)
+                                sentences = vocabulary.sentences()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -157,6 +206,22 @@ fun VocabularyScreen(
                 picked = null
                 words = vocabulary.all().map(::withExample)
             },
+        )
+    }
+}
+
+@Composable
+private fun VocabularyEmptyState(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            textAlign = TextAlign.Center,
+            lineHeight = 26.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 32.dp),
         )
     }
 }
@@ -239,6 +304,59 @@ private fun VocabularyCard(
                     }
                     SpeakIcon { onSpeak(example.english, Locale.US) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SentenceCard(
+    sentence: SavedSentence,
+    onSpeak: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        onClick = onSpeak,
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "点击朗读整句",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    painter = painterResource(R.drawable.ic_volume_up),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = sentence.english,
+                style = MaterialTheme.typography.bodyLarge,
+                lineHeight = 24.sp,
+            )
+            if (!sentence.chinese.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = sentence.chinese,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onRemove,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text("删除")
             }
         }
     }
