@@ -24,8 +24,6 @@ data class ReaderSettings(
     val systemTtsPackage: String = "",
     val speechRate: Float = 1f,
     val speechPitch: Float = 1f,
-    /** 开启后在任意界面显示可拖动的默写悬浮球。 */
-    val floatingDictation: Boolean = false,
 ) {
     val hasBaidu: Boolean
         get() = baiduAppId.isNotBlank() && baiduAppKey.isNotBlank()
@@ -59,7 +57,6 @@ class ReaderSettingsStore(context: Context) {
         systemTtsPackage = prefs.getString(KEY_TTS_PACKAGE, "").orEmpty(),
         speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1f).coerceIn(MIN_SPEECH_RATE, MAX_SPEECH_RATE),
         speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1f).coerceIn(MIN_SPEECH_PITCH, MAX_SPEECH_PITCH),
-        floatingDictation = prefs.getBoolean(KEY_FLOATING_DICTATION, false),
     )
 
     fun save(settings: ReaderSettings) {
@@ -76,7 +73,6 @@ class ReaderSettingsStore(context: Context) {
             .putString(KEY_TTS_PACKAGE, settings.systemTtsPackage)
             .putFloat(KEY_SPEECH_RATE, settings.speechRate)
             .putFloat(KEY_SPEECH_PITCH, settings.speechPitch)
-            .putBoolean(KEY_FLOATING_DICTATION, settings.floatingDictation)
             .apply()
     }
 
@@ -102,6 +98,5 @@ class ReaderSettingsStore(context: Context) {
         private const val KEY_TTS_PACKAGE = "tts_package"
         private const val KEY_SPEECH_RATE = "speech_rate"
         private const val KEY_SPEECH_PITCH = "speech_pitch"
-        private const val KEY_FLOATING_DICTATION = "floating_dictation"
     }
 }
