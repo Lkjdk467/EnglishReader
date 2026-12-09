@@ -239,6 +239,8 @@ private fun EnglishReaderApp() {
 
         Screen.LearnedWords -> LearnedWordsScreen(
             store = dailyWords,
+            speaker = speaker,
+            settings = settings,
             onBack = { screen = Screen.DailyWords },
         )
 

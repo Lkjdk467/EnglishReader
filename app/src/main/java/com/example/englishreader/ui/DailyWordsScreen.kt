@@ -466,31 +466,26 @@ private fun DailyExample(
     onToggleFavoriteSentence: () -> Unit,
 ) {
     Column(modifier) {
-        Text(
-            text = "例句",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.Top) {
-            LookupText(
-                text = word.example,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "例句",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 22.sp,
-                onWordClick = onWordClick,
             )
-            Row(
-                modifier = Modifier.padding(start = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SpeakIcon(onClick = onSpeakSentence)
-                SentenceFavoriteIcon(
-                    favorited = sentenceFavorited,
-                    onClick = onToggleFavoriteSentence,
-                )
-            }
+            SpeakIcon(onClick = onSpeakSentence)
+            SentenceFavoriteIcon(
+                favorited = sentenceFavorited,
+                onClick = onToggleFavoriteSentence,
+            )
         }
+        Spacer(Modifier.height(4.dp))
+        LookupText(
+            text = word.example,
+            style = MaterialTheme.typography.bodyMedium,
+            lineHeight = 22.sp,
+            onWordClick = onWordClick,
+        )
         Spacer(Modifier.height(4.dp))
         Text(
             text = word.exampleZh,
