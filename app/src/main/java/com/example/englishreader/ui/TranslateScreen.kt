@@ -89,6 +89,7 @@ fun TranslateScreen(
     }
     val input = inputField.text
     var result by rememberSaveable { mutableStateOf<String?>(null) }
+    var translatedFrom by rememberSaveable { mutableStateOf<String?>(null) }
     var wordQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var wordInfo by remember { mutableStateOf<WordInfo?>(null) }
     var lookupSeq by remember { mutableStateOf(0) }
@@ -98,6 +99,14 @@ fun TranslateScreen(
     var editing by rememberSaveable { mutableStateOf(true) }
     var pendingFocus by remember { mutableStateOf(false) }
     val inputFocus = remember { FocusRequester() }
+    val favoriteSource = translatedFrom
+    var sentenceFavorited by remember(favoriteSource) {
+        mutableStateOf(
+            favoriteSource != null && vocabulary.sentences().any {
+                it.english.equals(favoriteSource.trim(), ignoreCase = true)
+            }
+        )
+    }
 
     val selection = inputField.selection
     val selectedText = input.substring(
@@ -169,6 +178,7 @@ fun TranslateScreen(
             } else {
                 direction = detected
                 result = translated
+                translatedFrom = text
                 editing = false
             }
         }
@@ -179,6 +189,7 @@ fun TranslateScreen(
         if (text.isEmpty()) return
         if (singleWordRegex.matches(text)) {
             result = null
+            translatedFrom = null
             wordInfo = null
             wordQuery = text
             lookupSeq++
@@ -186,6 +197,21 @@ fun TranslateScreen(
         } else {
             translate(text)
         }
+    }
+
+    fun favoriteSentence() {
+        val source = translatedFrom ?: return
+        val translated = result ?: return
+        val english = if (direction == TranslateDirection.EN_TO_ZH) source.trim() else translated.trim()
+        val chinese = if (direction == TranslateDirection.EN_TO_ZH) translated.trim() else source.trim()
+        if (vocabulary.sentences().any { it.english.equals(english, ignoreCase = true) }) {
+            sentenceFavorited = true
+            Toast.makeText(context, "已收藏", Toast.LENGTH_SHORT).show()
+            return
+        }
+        vocabulary.saveSentence(english, chinese)
+        sentenceFavorited = true
+        Toast.makeText(context, "已收藏句子", Toast.LENGTH_SHORT).show()
     }
 
     fun clearSelection() {
@@ -323,15 +349,24 @@ fun TranslateScreen(
                 }
             } else if (word != null || translated != null) {
                 Spacer(Modifier.height(22.dp))
-                Text(
-                    text = when {
-                        word != null -> "查词 · 单词释义"
-                        direction == TranslateDirection.EN_TO_ZH -> "译文 · 英 → 中"
-                        else -> "译文 · 中 → 英 · 点击单词可查词"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = when {
+                            word != null -> "查词 · 单词释义"
+                            direction == TranslateDirection.EN_TO_ZH -> "译文 · 英 → 中"
+                            else -> "译文 · 中 → 英 · 点击单词可查词"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (word == null && translatedFrom != null) {
+                        SentenceFavoriteIcon(
+                            favorited = sentenceFavorited,
+                            onClick = ::favoriteSentence,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 ResultCard {
                     if (word != null) {

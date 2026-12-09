@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.englishreader.R
 import com.example.englishreader.data.DictionaryRepository
 import com.example.englishreader.data.ReaderSettings
+import com.example.englishreader.data.TranslateDirection
 import com.example.englishreader.data.TtsEngine
 import com.example.englishreader.data.VocabularyStore
 import com.example.englishreader.data.WordInfo
@@ -82,6 +83,13 @@ fun WordSheet(
     var favorited by remember(word) { mutableStateOf(vocabulary.contains(word)) }
     var translating by remember(word, sentence) { mutableStateOf(false) }
     var sentenceTranslation by remember(word, sentence) { mutableStateOf<String?>(null) }
+    var sentenceFavorited by remember(word, sentence) {
+        mutableStateOf(
+            sentence != null && vocabulary.sentences().any {
+                it.english.equals(sentence.trim(), ignoreCase = true)
+            }
+        )
+    }
     val speechState by speaker.state.collectAsState()
 
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -115,6 +123,17 @@ fun WordSheet(
         } else {
             sentenceTranslation = result
         }
+    }
+
+    fun favoriteSentence(english: String, chinese: String) {
+        if (vocabulary.sentences().any { it.english.equals(english, ignoreCase = true) }) {
+            sentenceFavorited = true
+            Toast.makeText(context, "已收藏", Toast.LENGTH_SHORT).show()
+            return
+        }
+        vocabulary.saveSentence(english, chinese)
+        sentenceFavorited = true
+        Toast.makeText(context, "已收藏句子", Toast.LENGTH_SHORT).show()
     }
 
     LaunchedEffect(word) {
@@ -289,12 +308,28 @@ fun WordSheet(
 
                 val translation = sentenceTranslation
                 if (translation != null) {
+                    val source = sentence.trim()
+                    val translated = translation.trim()
+                    val sourceIsEnglish = detectTranslateDirection(source) == TranslateDirection.EN_TO_ZH
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "译文",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "译文",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SentenceFavoriteIcon(
+                            favorited = sentenceFavorited,
+                            onClick = {
+                                if (sourceIsEnglish) {
+                                    favoriteSentence(source, translated)
+                                } else {
+                                    favoriteSentence(translated, source)
+                                }
+                            },
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(translation, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(10.dp))

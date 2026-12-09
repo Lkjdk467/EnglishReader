@@ -162,7 +162,7 @@ fun VocabularyScreen(
         } else {
             if (sentences.isEmpty()) {
                 VocabularyEmptyState(
-                    text = "还没有收藏句子\n在每日学单词的例句旁点“☆”就会出现在这里",
+                    text = "还没有收藏句子\n在每日学单词的例句或长句译文旁点“☆”就会出现在这里",
                     modifier = Modifier.padding(padding),
                 )
             } else {
@@ -205,6 +205,7 @@ fun VocabularyScreen(
             onDismiss = {
                 picked = null
                 words = vocabulary.all().map(::withExample)
+                sentences = vocabulary.sentences()
             },
         )
     }

@@ -241,6 +241,9 @@ fun DailyWordsScreen(
             onDismiss = {
                 picked = null
                 favoriteKeys = vocabulary.all().map { it.word.lowercase(Locale.US) }.toSet()
+                sentenceFavoriteKeys = vocabulary.sentences()
+                    .map { it.english.lowercase(Locale.US) }
+                    .toSet()
             },
         )
     }
@@ -497,7 +500,7 @@ private fun DailyExample(
 
 /** 收藏例句：点击区域独立，不会触发英文例句上的点词查词。 */
 @Composable
-private fun SentenceFavoriteIcon(favorited: Boolean, onClick: () -> Unit) {
+internal fun SentenceFavoriteIcon(favorited: Boolean, onClick: () -> Unit) {
     val label = if (favorited) "取消收藏句子" else "收藏句子"
     Box(
         modifier = Modifier
