@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -39,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,10 +58,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.englishreader.data.DictionaryRepository
+import com.example.englishreader.data.NoteDraftStore
 import com.example.englishreader.data.ReaderSettings
 import com.example.englishreader.data.VocabularyStore
+import com.example.englishreader.data.decodeText
 import com.example.englishreader.tts.Speaker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -78,13 +83,31 @@ fun NoteScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val draftStore = remember { NoteDraftStore(context) }
     var value by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(""))
     }
     val text = value.text
     var picked by remember { mutableStateOf<NoteLookup?>(null) }
     var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
-    var showDiscard by rememberSaveable { mutableStateOf(false) }
+    var draftLoaded by rememberSaveable { mutableStateOf(false) }
+    var showNewConfirm by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!draftLoaded) {
+            val saved = withContext(Dispatchers.IO) { draftStore.load() }
+            if (value.text.isEmpty() && saved.isNotEmpty()) {
+                value = TextFieldValue(saved, TextRange(saved.length))
+            }
+            draftLoaded = true
+        }
+    }
+
+    LaunchedEffect(text, draftLoaded) {
+        if (!draftLoaded) return@LaunchedEffect
+        delay(1200)
+        draftStore.save(text)
+    }
 
     val selection = value.selection
     val selectedText = if (!selection.collapsed && selection.max <= text.length) {
@@ -108,6 +131,26 @@ fun NoteScreen(
             Toast.makeText(context, "TXT 已导出", Toast.LENGTH_LONG).show()
         }.onFailure {
             Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("无法读取文件")
+                    decodeText(bytes)
+                }
+            }
+            result.onSuccess { content ->
+                value = TextFieldValue(content, TextRange(content.length))
+                draftStore.save(content)
+                Toast.makeText(context, "已导入 ${content.length} 字", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "导入失败：${it.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -141,8 +184,20 @@ fun NoteScreen(
         keyboard?.hide()
     }
 
-    fun requestBack() {
-        if (text.isBlank()) onBack() else showDiscard = true
+    fun leave() {
+        draftStore.save(value.text)
+        onBack()
+    }
+
+    fun startBlank() {
+        showNewConfirm = false
+        value = TextFieldValue("")
+        draftStore.clear()
+        keyboard?.show()
+    }
+
+    fun newNote() {
+        if (value.text.isBlank()) startBlank() else showNewConfirm = true
     }
 
     fun export() {
@@ -172,9 +227,7 @@ fun NoteScreen(
         }
     }
 
-    BackHandler {
-        if (text.isBlank()) onBack() else showDiscard = true
-    }
+    BackHandler { leave() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -182,13 +235,19 @@ fun NoteScreen(
             TopAppBar(
                 title = { Text("TXT 书写") },
                 navigationIcon = {
-                    IconButton(onClick = { requestBack() }) {
+                    IconButton(onClick = { leave() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
+                    IconButton(onClick = { newNote() }) {
+                        Icon(Icons.Filled.Add, contentDescription = "新建")
+                    }
+                    TextButton(onClick = { importer.launch(arrayOf("text/plain")) }) {
+                        Text("导入")
+                    }
                     TextButton(onClick = { export() }) {
-                        Text("导出 TXT")
+                        Text("导出")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -241,7 +300,7 @@ fun NoteScreen(
                 )
             }
             Text(
-                text = "${text.length} 字 · 导出后保存在 Download/帧慧读",
+                text = "${text.length} 字 · 草稿自动保存 · 导出到 Download/帧慧读",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -249,24 +308,19 @@ fun NoteScreen(
         }
     }
 
-    if (showDiscard) {
+    if (showNewConfirm) {
         AlertDialog(
-            onDismissRequest = { showDiscard = false },
-            title = { Text("放弃这段文字？") },
-            text = { Text("返回后这段文字不会保留，需要的话请先导出。") },
+            onDismissRequest = { showNewConfirm = false },
+            title = { Text("新建空白文本？") },
+            text = { Text("当前草稿会被清空，需要的话请先导出。") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDiscard = false
-                        onBack()
-                    },
-                ) {
-                    Text("放弃")
+                TextButton(onClick = { startBlank() }) {
+                    Text("新建")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscard = false }) {
-                    Text("继续写")
+                TextButton(onClick = { showNewConfirm = false }) {
+                    Text("取消")
                 }
             },
         )

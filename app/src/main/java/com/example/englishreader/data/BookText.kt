@@ -78,7 +78,7 @@ private fun appendChunks(line: String, paragraphs: MutableList<String>) {
     }
 }
 
-private fun decodeText(bytes: ByteArray): String {
+internal fun decodeText(bytes: ByteArray): String {
     val offset = if (bytes.size >= 3 &&
         bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
     ) 3 else 0
