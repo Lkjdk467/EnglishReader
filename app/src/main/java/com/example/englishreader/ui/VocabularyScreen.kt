@@ -2,6 +2,7 @@
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -182,6 +183,7 @@ fun VocabularyScreen(
                         SentenceCard(
                             sentence = sentence,
                             onSpeak = { speak(sentence.english, Locale.US) },
+                            onWordLookup = { word -> picked = VocabularyPick(word, sentence.english) },
                             onRemove = {
                                 vocabulary.removeSentence(sentence.english)
                                 sentences = vocabulary.sentences()
@@ -314,17 +316,23 @@ private fun VocabularyCard(
 private fun SentenceCard(
     sentence: SavedSentence,
     onSpeak: () -> Unit,
+    onWordLookup: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
     Surface(
-        onClick = onSpeak,
         color = Color.White,
         shape = RoundedCornerShape(16.dp),
         shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onSpeak)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = "点击朗读整句",
                     style = MaterialTheme.typography.labelSmall,
@@ -333,16 +341,17 @@ private fun SentenceCard(
                 )
                 Icon(
                     painter = painterResource(R.drawable.ic_volume_up),
-                    contentDescription = null,
+                    contentDescription = "朗读整句",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Text(
+            LookupText(
                 text = sentence.english,
                 style = MaterialTheme.typography.bodyLarge,
                 lineHeight = 24.sp,
+                onWordClick = onWordLookup,
             )
             if (!sentence.chinese.isNullOrBlank()) {
                 Spacer(Modifier.height(6.dp))
